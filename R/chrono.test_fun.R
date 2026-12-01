@@ -762,6 +762,8 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
 
             weight_mat <- matrix(0, nrow = nrow(tree$edge) + n_bisect, ncol = nrow(tree$edge) + n_bisect) ## want to make a pairwise table, with number of branches + there will 2* be more for those that bisect (there is the rate up to cp, then after)
 
+            
+
 
 
             ## for loop going from each branch going forwards?
@@ -859,4 +861,72 @@ draw_rates <- function(r_pre, mu, s2, ell, nug, D_pp, D_np, D_nn) {
   m   <- mu + A %*% (r_pre - mu)
   V   <- kern(D_nn, s2, ell) - A %*% t(Knp) + diag(1e-8, nrow(D_nn))
   m + t(chol(V)) %*% rnorm(nrow(V))
+}
+
+# Source - https://stackoverflow.com/a/78419848
+# Posted by Thomas Guillerme
+# Retrieved 2026-12-01, License - CC BY-SA 4.0
+
+#@param tree a phylo object
+#@param element.IDs the numbers before and after the internal node
+#@param edge.length the added edge length
+add.internal.node.cp <- function(tree, element.IDs, cp) {
+
+    ## Find the edge in the edge table
+    tree_edge <- tree$edge
+    old_edge <- which(apply(tree_edge, 1, function(x, IDs) all(x == IDs), IDs = element.IDs))
+    if(length(old_edge) == 0) {
+        stop("edge not found")
+    }
+
+    node_ids <- rename.node(element.IDs, tree)
+    old_node_ages <- subset(tree.age(tree), elements %in% node_ids)
+
+    tree$Nnode <- tree$Nnode+1
+    new_node_number <- max(tree$edge)+1
+
+    ## Add the new edge
+    tree_edge[old_edge,] <- c(element.IDs[1], new_node_number) ## pre_cp_node, new node
+    tree_edge <- rbind(tree_edge, c(new_node_number, element.IDs[2] )) ## new node, post_cp_node
+    tree$edge <- tree_edge ## give tree new edge table
+    ## Adding a new edge length
+
+    og_edge_length <- tree$edge.length[old_edge] ## get the original edge length
+    ## need to subtract the original length then add on next
+    tree$edge.length[old_edge] <- max(old_node_ages$ages) - cp ## now edge length stops at the cp (which is where node is placed)
+    tree$edge.length <- append(tree$edge.length, og_edge_length - tree$edge.length[old_edge] )
+    # new_edge_lengths <- c(tree$edge.length, edge.length)
+
+
+    tree$node.labels <- append(tree$node.labels, paste0( "n",
+    max(as.integer(sub("^n", "", tree$node.label))) + 1L)) ## add next node lable
+
+    # ## Re-ordering node labels for the new edge table
+    # ## (element IDs need to be ordered in phylo objects)
+    # #1- name the new node (should be ID+1)
+    # tree_edge <- gsub("new", paste0("new", element.IDs[1]+1), tree_edge)
+    # #2- update all the nodes after ID+1
+    # update.nodes <- function(x, ID) {
+    #     if(!is.na(as.integer(x))) {
+    #         ## Is not NA so it's a node (update the value if it's higher than the ID)
+    #         return(ifelse(as.integer(x) > ID, as.integer(x)+1, x))
+    #     } else {
+    #         ## Is NA so it's the new node (leave it be for now)
+    #         return(x)
+    #     }
+    # }
+    # ## Update all nodes
+    # tree_edge <- apply(tree_edge, c(1,2), update.nodes, ID = element.IDs[1])
+    # ## Remove the "new" bit and make everything integers again
+    # tree_edge <- gsub("new", "", tree_edge)
+    # tree_edge <- apply(tree_edge, c(1,2), as.integer)
+
+    # ## Update the tree with the new node and the new edge.length
+    # tree$edge <- tree_edge
+    # if(!is.null(tree$edge.length)) {
+    #     tree$edge.length <- new_edge_lengths
+    # }
+    # tree$Nnode <- tree$Nnode+1
+
+    return(tree)
 }
