@@ -162,10 +162,10 @@ chrono.test <- function(data, method, changepoint, time.window = NULL, nsim = 10
             dist_emp_slopes <- unlist(lapply(citsa, lapply, lapply,function(x)x$emp_slope_change))
             dist_ctrl_slopes <- unlist(lapply(citsa, lapply, lapply,function(x) x$control_slope_change))
 
-            ci_ctrl <- quantile(dist_ctrl_slopes, c(0.025, 0.975), na.rm = TRUE) ## 95% confidence interval (cone of possibility defined as control)
+            # ci_ctrl <- quantile(dist_ctrl_slopes, c(0.025, 0.975), na.rm = TRUE) ## 95% confidence interval (cone of possibility defined as control)
 
             mc_p <- sapply(dist_emp_slopes, monte.carlo.p.val, dist_ctrl_slopes)
-            cohens_d <- sapply(dist_emp_slopes, cohens.d, dist_ctrl_slopes)
+            cohens_d <- cohens.d(dist_emp_slopes, dist_ctrl_slopes)
 
             # prop_sig <- mean(dist_emp_slopes < ci_ctrl[1] | dist_emp_slopes > ci_ctrl[2], na.rm = TRUE) * 100
 
