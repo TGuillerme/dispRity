@@ -4,15 +4,17 @@
 #' @description Splits the data into a customized subsets list.
 #'
 #' @param data A \code{matrix}, a \code{list} of matrices or a \code{dispRity} object.
-#' @param group Either a \code{list} of row numbers or names to be used as different groups, a \code{data.frame} with the same \eqn{k} elements as in \code{data} as rownames, a \code{factor} or a \code{logical} vector. If \code{group} is a \code{phylo} object matching \code{data}, groups are automatically generated as clades (and the tree is attached to the resulting \code{dispRity} object).
+#' @param group Either a \code{list} of row numbers or names to be used as different groups, a \code{data.frame} with the same \eqn{k} elements as in \code{data} as rownames, an abundance \code{matrix} (with \code{abundance = TRUE}), a \code{factor} or a \code{logical} vector. If \code{group} is a \code{phylo} object matching \code{data}, groups are automatically generated as clades (and the tree is attached to the resulting \code{dispRity} object).
 #' @param tree \code{NULL} (default) or an optional \code{phylo} or \code{multiPhylo} object to be attached to the data.
 #' @param dist.data A \code{logical} value indicating whether to treat the data as distance data (\code{TRUE}) or not (\code{FALSE} - default).
-#' @param abundance Optional, an abundance data matrix matching the input data (see \code{\link{make.dispRity}} for more details). If the input data contained an abundance matrix already, this one is overridden. If set to \code{NULL} abundance is removed.
+#' @param abundance Optional, an abundance data matrix matching the input data (see \code{\link{make.dispRity}} for more details). If the input data contained an abundance matrix already, this one is overridden. If set to \code{NULL} abundance is removed. If the \code{group} argument is an abundance matrix, set \code{abundance = TRUE} to convert it into presence/absence groups.
 
 #'
 
 #' @details
 #' Note that every element from the input data can be assigned to multiple groups!
+#' 
+#' If \code{group} is an abundance \code{"matrix"} with the option \code{abundance = TRUE}, the rows have to be elements corresponding to \code{data} and the columns are different grouping variables (e.g. field sites, etc). The groups are formed based on the species presence based on these grouping variables (e.g. if "site 1" has 1, 0.2, or 8 for "species A", "species A" is added to group "site 1"). The abundance matrix is then automatically recycled as a \code{$abundance} element.
 #'
 #' @examples
 #' ## Generating a dummy ordinated matrix
@@ -54,7 +56,7 @@
 # group2 <- list("A" = c("a", "b", "c", "d"), "B" = c(letters[5:10]))
 # group3 <- as.data.frame(matrix(data = c(rep(1,5), rep(2,5)), nrow = 10, ncol = 1, dimnames = list(letters[1:10])))
 
-custom.subsets <- function(data, group, tree = NULL, dist.data = FALSE, abundance) {
+custom.subsets <- function(data, group, tree = NULL, dist.data = FALSE, abundance = NULL) {
 
     ## Saving the call
     match_call <- match.call()
@@ -73,7 +75,14 @@ custom.subsets <- function(data, group, tree = NULL, dist.data = FALSE, abundanc
             abundance <- NULL
         }
     } else {
-        abundance <- NULL
+        abundance <- abundance
+        if(is(abundance, "logical") && abundance == TRUE) {
+            ## Recycle the abundance matrix from group
+            abundance <- group
+            ## Binarise the group variable
+            group <- apply(group, 2, function(x) return(which(x != 0)))
+            # group <- ifelse(group == 0, FALSE, TRUE)
+        }
     }
 
     ## data must be a matrix

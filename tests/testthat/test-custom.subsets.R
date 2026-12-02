@@ -474,3 +474,23 @@ test_that("custom.subsets works with a logical", {
     expect_equal(size.subsets(test), c("FALSE" = 98, "TRUE" = 102))
 })
 
+
+test_that("custom.subsets works with an abundance matrix", {
+    ## Abundance data
+    data(BeckLee_mat50) 
+    data <- make.dispRity(data = BeckLee_mat50)
+    abundance_data <- matrix(sample(c(0,1,2,3), 200, replace = TRUE, prob = c(0.4, 0.4, 0.1, 0.1)), nrow = 50, ncol = 4)
+    rownames(abundance_data) <- rownames(BeckLee_mat50)
+    colnames(abundance_data) <- c("site1", "site2", "site3", "site4") 
+
+    ## Test
+    test <- custom.subsets(data = data, group = abundance_data, abundance = TRUE)
+    expect_is(test, "dispRity")
+    expect_equal(test$abundance[[1]], abundance_data)
+    expect_equal(names(test$subsets), colnames(abundance_data))
+
+    names <- apply(group, 2, function(x) return(names(which(x != 0))))
+    for(group in 1:4) {
+        expect_equal(c(test$subsets[[group]]$elements), which(rownames(BeckLee_mat50) %in% names[[group]]))
+    }
+})

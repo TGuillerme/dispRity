@@ -28,6 +28,7 @@ dispRity v1.9.14 (2026-10-16) *abundance of changes*
  * Added a new generic S3 method for transposing matrices on `dispRity` objects: `t.dispRity`.
  * Updated the `dispRity` manual with the new functionalities and a clearer intro to functional diversity/disparity in ecology.
  * `plot.dispRity` with `type = "preview"` can now handle abundance data.
+ * `custom.subsets` can now intake an abundance `"matrix"` in the `$abundance` format highlighted above to automatically generate groups based on presence/absences.
 
 ### BUG FIXES
 
