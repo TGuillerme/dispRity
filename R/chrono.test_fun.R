@@ -751,6 +751,8 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
 
             merged_rates <- merge(pre_cp_rate_df, rates, by = "branch_id") ## merge rates by branch id
 
+            old_tree <- tree ## set for reference later
+
             for (i in 1:nrow(bisecters)) { ## add in the nodes at 66
                 pair <- bisecters[i,1:2]
                 pair_node_number <- convert.node.label(pair, tree)
@@ -758,10 +760,59 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                 tree <- ape::reorder.phylo(tree, order = "cladewise")
             }
 
-            whole_tree_dist <- dist.nodes(rrphylo_tree)
-            rownames(pre_tree_dists) <- colnames(pre_tree_dists) <- convert.node.number(colnames(pre_tree_dists), rrphylo_tree)
+            added_nodes <- setdiff(tree$node.label, old_tree$node.label)
 
-            pre_tree_branch_lengths <- data.frame(branch_id = convert.node.number(rrphylo_tree$edge[, 2], rrphylo_tree), edge.length =rrphylo_tree$edge.length)
+            # whole_tree_dist <- dist.nodes(tree)
+            # rownames(whole_tree_dist) <- colnames(whole_tree_dist) <- convert.node.number(colnames(whole_tree_dist), tree)
+
+            # branch_lengths <- cbind(apply(tree$edge, 2, convert.node.number, tree), tree$edge.length)
+
+            node_dist <- as.matrix(ape::dist.nodes(tree)) 
+
+            n_edges <- nrow(tree$edge)
+            midpoint_dist <- matrix(0, n_edges, n_edges)
+
+            for (i in seq_len(n_edges)) { ## construct branch midpoint distance matrix
+                for (j in seq_len(i - 1L)) {
+                    endpoint_dist <- node_dist[
+                        as.character(tree$edge[i, ]),
+                        as.character(tree$edge[j, ]),
+                        drop = FALSE
+                    ]
+
+                    d <- min(endpoint_dist) + (tree$edge.length[i] + tree$edge.length[j]) / 2 # get midpoint
+                    midpoint_dist[i, j] <- midpoint_dist[j, i] <- d
+                }
+            }
+
+
+            child_names <- convert.node.number(tree$edge[,2],tree) ## name by the child of branch
+            dimnames(midpoint_dist) <- list(child_names, child_names)
+
+
+
+
+
+
+
+
+            ## descendents:
+
+            # descendent_dist_midpoint <- list()
+            # for (i in seq_along(added_nodes)){
+            #     descendent_clade <- phangorn::Descendants(tree,added_nodes[1] )
+            #     if (!descendent_clade > 1) {
+
+            #     }
+            # }
+
+
+
+            ## to do descendent distance matrix: take Descendants()of each parent of bisect?
+
+            # To do before, take rrphylo tree and do that distance matrix
+
+            # pre_tree_branch_lengths <- data.frame(branch_id = convert.node.number(rrphylo_tree$edge[, 2], rrphylo_tree), edge.length =rrphylo_tree$edge.length)
 
             weight_mat <- matrix(0, nrow = nrow(tree$edge) + n_bisect, ncol = nrow(tree$edge) + n_bisect) ## want to make a pairwise table, with number of branches + there will 2* be more for those that bisect (there is the rate up to cp, then after)d
 
