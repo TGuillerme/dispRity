@@ -656,15 +656,10 @@ cohens.d <- function(emp, null) {
 
 make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL, n.matrix, ...) { ## change slice.model name for clarity
 
-    if (paint) {
-        slice.model  <- NULL
-    }
+    all_models <- c("acctran", "deltran", "random", "proximity", "equal.split", "gradual.split")
+    check.length(slice.model, 1, paste(" argument must be one of the following: ", paste(all_models, collapse = ", "), ".", sep = ""))
+    check.method(slice.model, all_models, "slice.model argument")
 
-    if (!paint && !is.null(slice.model)) {
-        all_models <- c("acctran", "deltran", "random", "proximity", "equal.split", "gradual.split")
-        check.length(slice.model, 1, paste(" argument must be one of the following: ", paste(all_models, collapse = ", "), ".", sep = ""))
-        check.method(slice.model, all_models, "slice.model argument")
-    }
 
     metric <- get.metric.from.call(data, 2) ## store for later
     slices <- as.numeric(names(data$subsets)) # store for later
@@ -719,6 +714,7 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                 pre_tree <- slice.tree(tree, age = changepoint, model = "acctran", keep.all.ancestors = TRUE)
                 slice_vals <- slice.tree(tree, age = changepoint, model = slice.model, keep.all.ancestors = TRUE)
                 n_bisect <- sum(as.numeric(slice_vals[,3]) >0)
+                bisecters <- slice_vals[slice_vals[,3] >0,,drop =FALSE] ## only keep those that bisect
                 pre_mat <- matrix(NA, nrow = length(pre_tree$tip.label), ncol = ncol(mat))
                 rownames(pre_mat) <- as.character(slice_vals[, 2])
                 for (i in seq_along(pre_tree$tip.label)) {
@@ -737,7 +733,7 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             rrphylo_fit <- RRphylo::RRphylo(tree = pre_tree, y = pre_mat)
             rrphylo_tree <- rrphylo_fit$tree ## extract tree
 
-            rates <- data.frame(branch_id =rename.node(rownames(rrphylo_fit$multiple.rates),rrphylo_tree), rate = rrphylo_fit$multiple.rates)
+            rates <- data.frame(branch_id =convert.node.number(rownames(rrphylo_fit$multiple.rates),rrphylo_tree), rate = rrphylo_fit$multiple.rates)
 
             # child <- rrphylo_tree$edge[, 2]
             # branch_id <- ifelse(
@@ -747,22 +743,30 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             # )
 
             pre_cp_rate_df <- data.frame(
-            parent = rename.node((rrphylo_tree$edge[, 1]), rrphylo_tree),
-            child = rename.node(rrphylo_tree$edge[, 2], rrphylo_tree),
-            branch_id = rename.node(rrphylo_tree$edge[, 2], rrphylo_tree)
+            parent = convert.node.number((rrphylo_tree$edge[, 1]), rrphylo_tree),
+            child = convert.node.number(rrphylo_tree$edge[, 2], rrphylo_tree),
+            branch_id = convert.node.number(rrphylo_tree$edge[, 2], rrphylo_tree)
             # rate = unname(rates[match(branch_id, rates)])
             )
 
             merged_rates <- merge(pre_cp_rate_df, rates, by = "branch_id") ## merge rates by branch id
 
-            pre_tree_dists <- dist.nodes(rrphylo_tree)
-            rownames(pre_tree_dists) <- colnames(pre_tree_dists) <- rename.node(colnames(pre_tree_dists), rrphylo_tree)
+            for (i in 1:nrow(bisecters)) { ## add in the nodes at 66
+                pair <- bisecters[i,1:2]
+                pair_node_number <- convert.node.label(pair, tree)
+                tree <- add.internal.node.cp(tree, pair_node_number, changepoint)
+                tree <- ape::reorder.phylo(tree, order = "cladewise")
+            }
 
-            pre_tree_branch_lengths <- data.frame(branch_id = rename.node(rrphylo_tree$edge[, 2], rrphylo_tree), edge.length =rrphylo_tree$edge.length)
+            whole_tree_dist <- dist.nodes(rrphylo_tree)
+            rownames(pre_tree_dists) <- colnames(pre_tree_dists) <- convert.node.number(colnames(pre_tree_dists), rrphylo_tree)
 
-            weight_mat <- matrix(0, nrow = nrow(tree$edge) + n_bisect, ncol = nrow(tree$edge) + n_bisect) ## want to make a pairwise table, with number of branches + there will 2* be more for those that bisect (there is the rate up to cp, then after)
+            pre_tree_branch_lengths <- data.frame(branch_id = convert.node.number(rrphylo_tree$edge[, 2], rrphylo_tree), edge.length =rrphylo_tree$edge.length)
 
-            
+            weight_mat <- matrix(0, nrow = nrow(tree$edge) + n_bisect, ncol = nrow(tree$edge) + n_bisect) ## want to make a pairwise table, with number of branches + there will 2* be more for those that bisect (there is the rate up to cp, then after)d
+
+         
+
 
 
 
@@ -834,10 +838,10 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
 
 create.patristic.distance.matrix <- function(tree, rates){
     dists <- dist.nodes(tree)
-    rownames(dists )<- colnames(dists) <-  rename.node(rownames(dists), tree)
+    rownames(dists )<- colnames(dists) <-  convert.node.number(rownames(dists), tree)
 }
 
-rename.node <- function(id, tree) {
+convert.node.number <- function(id, tree) {
     id <- sapply(id, function(x) {
         if(grepl("^[-+]?[0-9]*\\.?[0-9]+$", trimws(as.character(x)))) { 
                 ## making sure it is a number
@@ -849,7 +853,10 @@ rename.node <- function(id, tree) {
     })
     return(id)
 }
-
+convert.node.label <- function(id, tree) {
+    node_labels <- c(tree$tip.label, tree$node.label)
+    return(match(id, node_labels)) 
+}
 
 # r_pre: pre-tau branch rates for one axis; D_pp, D_np, D_nn: patristic distances between
 # branch midpoints (pre-pre, new-pre, new-new). Not run; check RRphylo's rate/branch ordering.
@@ -868,8 +875,8 @@ draw_rates <- function(r_pre, mu, s2, ell, nug, D_pp, D_np, D_nn) {
 # Retrieved 2026-12-01, License - CC BY-SA 4.0
 
 #@param tree a phylo object
-#@param element.IDs the numbers before and after the internal node
-#@param edge.length the added edge length
+#@param element.IDs the numbers before and after the internal node to be added
+#@param cp the changepoint
 add.internal.node.cp <- function(tree, element.IDs, cp) {
 
     ## Find the edge in the edge table
@@ -879,54 +886,45 @@ add.internal.node.cp <- function(tree, element.IDs, cp) {
         stop("edge not found")
     }
 
-    node_ids <- rename.node(element.IDs, tree)
-    old_node_ages <- subset(tree.age(tree), elements %in% node_ids)
+    node_ids <- convert.node.number(element.IDs, tree)
+    old_node_ages <- subset(tree.age(tree, digits = .Machine$double.digits), elements %in% node_ids)
 
     tree$Nnode <- tree$Nnode+1
-    new_node_number <- max(tree$edge)+1
+    new_node_number <- max(tree$edge)+1 ## assign new node number
 
     ## Add the new edge
     tree_edge[old_edge,] <- c(element.IDs[1], new_node_number) ## pre_cp_node, new node
-    tree_edge <- rbind(tree_edge, c(new_node_number, element.IDs[2] )) ## new node, post_cp_node
+
+    tree_edge <- .ins.matrix(tree_edge, old_edge+1, row =  matrix(c(new_node_number,element.IDs[2] ), nrow = 1)) ## insert row here
     tree$edge <- tree_edge ## give tree new edge table
     ## Adding a new edge length
 
     og_edge_length <- tree$edge.length[old_edge] ## get the original edge length
     ## need to subtract the original length then add on next
     tree$edge.length[old_edge] <- max(old_node_ages$ages) - cp ## now edge length stops at the cp (which is where node is placed)
-    tree$edge.length <- append(tree$edge.length, og_edge_length - tree$edge.length[old_edge] )
+    tree$edge.length <- unname(.ins(tree$edge.length, og_edge_length - tree$edge.length[old_edge], pos =  old_edge))
     # new_edge_lengths <- c(tree$edge.length, edge.length)
 
 
-    tree$node.labels <- append(tree$node.labels, paste0( "n",
-    max(as.integer(sub("^n", "", tree$node.label))) + 1L)) ## add next node lable
-
-    # ## Re-ordering node labels for the new edge table
-    # ## (element IDs need to be ordered in phylo objects)
-    # #1- name the new node (should be ID+1)
-    # tree_edge <- gsub("new", paste0("new", element.IDs[1]+1), tree_edge)
-    # #2- update all the nodes after ID+1
-    # update.nodes <- function(x, ID) {
-    #     if(!is.na(as.integer(x))) {
-    #         ## Is not NA so it's a node (update the value if it's higher than the ID)
-    #         return(ifelse(as.integer(x) > ID, as.integer(x)+1, x))
-    #     } else {
-    #         ## Is NA so it's the new node (leave it be for now)
-    #         return(x)
-    #     }
-    # }
-    # ## Update all nodes
-    # tree_edge <- apply(tree_edge, c(1,2), update.nodes, ID = element.IDs[1])
-    # ## Remove the "new" bit and make everything integers again
-    # tree_edge <- gsub("new", "", tree_edge)
-    # tree_edge <- apply(tree_edge, c(1,2), as.integer)
-
-    # ## Update the tree with the new node and the new edge.length
-    # tree$edge <- tree_edge
-    # if(!is.null(tree$edge.length)) {
-    #     tree$edge.length <- new_edge_lengths
-    # }
-    # tree$Nnode <- tree$Nnode+1
+    tree$node.label<- append(tree$node.label, paste0( "n", max(as.integer(sub("^n", "", tree$node.label))) + 1L)) ## add next node lable
 
     return(tree)
+}
+
+
+# Source - https://stackoverflow.com/a/18951587
+# Posted by Frank, modified by community. See post 'Timeline' for change history
+# Retrieved 2026-12-02, License - CC BY-SA 3.0
+.ins <- function(a,bs,pos){
+    as <- split(a,cumsum(seq(a)%in%(pos+1)))
+    idx <- order(c(seq_along(as),seq_along(bs)))
+    unlist(c(as,bs)[idx])
+}
+
+
+
+.ins.matrix <- function(matrix, row.number, row){
+    after <- matrix[row.number:nrow(matrix),]
+    before <- matrix[1:row.number-1,]
+    new_matrix <- rbind(before, row, after)
 }
