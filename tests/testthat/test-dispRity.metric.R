@@ -5,7 +5,7 @@
 test_that("dimension generic", {
     expect_equal(capture_output(dimension.level3.fun()), "No implemented Dimension level 3 functions implemented in dispRity!\nYou can create your own by using: ?make.metric")
     expect_equal(capture_output(dimension.level2.fun()), "Dimension level 2 functions implemented in dispRity:\n?ancestral.dist\n?angles\n?centroids\n?count.neighbours\n?deviations\n?displacements\n?edge.length.tree\n?neighbours\n?pairwise.dist\n?point.dist\n?projections\n?projections.tree\n?ranges\n?radius\n?variances\n?span.tree.length")
-    expect_equal(capture_output(dimension.level1.fun()), "Dimension level 1 functions implemented in dispRity:\n?convhull.surface\n?convhull.volume\n?diagonal\n?ellipsoid.volume\n?func.div\n?func.eve\n?group.dist\n?mode.val\n?n.ball.volume\n?roundness")
+    expect_equal(capture_output(dimension.level1.fun()), "Dimension level 1 functions implemented in dispRity:\n?convhull.surface\n?convhull.volume\n?diagonal\n?ellipsoid.volume\n?func.div\n?func.dis\n?func.eve\n?func.rao\n?func.ric\n?group.dist\n?mode.val\n?n.ball.volume\n?roundness")
     expect_equal(capture_output(between.groups.fun()), "Between groups functions implemented in dispRity:\n?disalignment # level 1\n?group.dist # level 1\n?point.dist # level 2\n?projections.between # level 2")
 })
 
@@ -463,38 +463,45 @@ test_that("neighbours", {
         )
 })
 
-test_that("func.eve", {
+test_that("func.*", {
     set.seed(1)
-    matrix <- matrix(rnorm(50), 5, 10)
+    matrix <- matrix(rnorm(50), 10, 5)
+    rownames(matrix) <- letters[1:10]
     
-    ## Default behaviour
-    expect_equal(
-        test1 <- round(func.eve(matrix), digits = 5),
-        round(c(0.87027), digits = 5)
-        )
+    # ## Benchmarking with fundiversity
+    # fundiversity_metrics <- c(FRic = fundiversity::fd_fric(matrix)[,2],
+    #                           FEve = fundiversity::fd_feve(matrix)[,2],
+    #                           FDiv = fundiversity::fd_fdiv(matrix)[,2],
+    #                           FDis = fundiversity::fd_fdis(matrix)[,2],
+    #                           RaoQ = fundiversity::fd_raoq(matrix)[,2])
+    fundiversity_metrics <- c("FRic" = 1.0308684,
+                              "FEve" = 0.8976478,
+                              "FDiv" = 0.7467660,
+                              "FDis" = 1.6650255,
+                              "RaoQ" = 2.2853770)
+    ## Base tests
+    expect_equal_round(func.ric(matrix), fundiversity_metrics["FRic"][[1]], 7)
+    expect_equal(func.eve(matrix), fundiversity_metrics["FEve"][[1]])
+    expect_equal(func.div(matrix), fundiversity_metrics["FDiv"][[1]])
+    expect_equal_round(func.dis(matrix), fundiversity_metrics["FDis"][[1]], 7)
+    expect_equal(func.rao(matrix), fundiversity_metrics["RaoQ"][[1]])
 
-    expect_equal(
-        round(func.eve(matrix, method = "manhattan"), digits = 5),
-        round(c(0.88917), digits = 5)
-        )
 
-    distance <- as.matrix(dist(matrix))
-    expect_equal(
-        round(func.eve(distance), digits = 5),
-        test1
-    ) 
+    data(BeckLee_mat50) 
+    data <- make.dispRity(data = BeckLee_mat50)
+    abundance_data <- matrix(sample(c(0,1,2,3), 200, replace = TRUE, prob = c(0.4, 0.4, 0.1, 0.1)), nrow = 50, ncol = 4)
+    rownames(abundance_data) <- rownames(BeckLee_mat50)
+    colnames(abundance_data) <- c("site1", "site2", "site3", "site4") 
+
+    ## Pipeline Test
+    data <- custom.subsets(data = data, group = abundance_data, abundance = TRUE)
+    out <- summary(test <- dispRity(data, metric = func.ric))
+    expect_equal(dim(out), c(8,3))
+    expect_equal(out[,2], unname(size.subsets(data)))
 })
 
-test_that("func.div", {
-    set.seed(1)
-    matrix <- matrix(rnorm(50), 5, 10)
-    
-    ## Default behaviour
-    expect_equal(
-        test1 <- round(func.div(matrix), digits = 5),
-        round(c(0.79003), digits = 5)
-        )
-})
+
+
 
 test_that("angles", {
     set.seed(1)
