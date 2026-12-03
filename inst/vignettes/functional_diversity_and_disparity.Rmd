@@ -8,28 +8,42 @@ output:
     fig_height: 6
 ---
 
-# Base test: functional diversity in `FD` and `fundiversity`
+# Base test: packages results comparisons:
+
+For this test we will look at these five functional diversity metrics:
+
+ * Functional richness `FRic`: the traitspace convex hull volume scaled (multiplied) by abundance. From Villéger, Mason, Mouillot (2008).
+ 
+ * Functional evenness `FEve`: the regularity (spread) of the species along the traitspace minimum spanning tree (i.e. the shortest tree linking all observations) scaled (multiplied) by abundance. From Villéger, Mason, Mouillot (2008).
+
+ * Functional divergence `FDiv`: the distances of the observations in traitspace to the traitspace convex hull center scaled (multiplied) by abundance. From Villéger, Mason, Mouillot (2008).
+  > Note here that the in the paper by Villéger, Mason, Mouillot (2008), the center of the traitspace is defined as "the center of gravity \[...\] of the V species" as $g_k$ the average coordinates of all V species in the traitspace. This is equal to the "centroid" of the traitspace in many functional diversity and disparity publications (`colMeans(traitspace)`). However in the implementations of `FDiv` in `fundiversity`, `FD` and `mFD`, $g_k$ is actually the center of the convex hull. Here I'm using the implemented definition (not the published one) to make things comparable. You can switch to the published defintion (centroid) using `use.convex.hull = TRUE` in `func.div`. This can have implications when comparing `FDiv` and `FDis`.
+
+  * Functional dispersion `FDis`: the average distance between the observations and their weighted (scaled) centroid. From Laliberté, Legendre (2010).
+
+  * Rao's Quadratic entropy `RaoQ`: the sum of the distances between observations scaled by the the outer product of their abundance. From Pavoine, Dolédec (2005).
 
 ```r
 library(fundiversity)
 library(FD)
+library(mFD)
+library(dispRity)
 data(traits_birds)
 data(site_sp_birds)
 matrix <- traits_birds
 abundance <- site_sp_birds
 ```
 
-Let's first calculate the overall functional diversity metrics, ignoring abundance
+Here we can compare the base metrics from the `FD`, `mFD` and `fundiversity` to the `dispRity` package.
 
 ```r
 ## FD results
-FD_metrics <- FD::dbFD(traits_birds)
+FD_metrics <- FD::dbFD(traits_birds, stand.x = FALSE)
 FD_metrics <- c(FRic = unname(FD_metrics$FRic),
                 FEve = unname(FD_metrics$FEve),
                 FDiv = unname(FD_metrics$FDiv),
                 FDis = unname(FD::fdisp(dist(traits_birds))$FDis),
                 RaoQ = unname(FD_metrics$RaoQ))
-
 ## Fundiversity results
 fundiversity_metrics <- c(FRic = fd_fric(traits_birds)[,2],
                           FEve = fd_feve(traits_birds)[,2],
@@ -37,59 +51,439 @@ fundiversity_metrics <- c(FRic = fd_fric(traits_birds)[,2],
                           FDis = fd_fdis(traits_birds)[,2],
                           RaoQ = fd_raoq(traits_birds)[,2])
 
-cbind(FD_metrics[-1], fundiversity_metrics[-1])
+## mFD results
+mFD_results <- mFD::alpha.fd.multidim(
+  sp_faxes_coord   = traits_birds,
+  asb_sp_w         = matrix(1, nrow = 1, ncol = nrow(traits_birds), dimnames = list("assemblage", rownames(traits_birds))),
+  ind_vect         = c("fdis", "fmpd", "fnnd", "feve", "fric", "fdiv", "fori", 
+                       "fspe", "fide"),
+  scaling          = FALSE,
+  check_input      = FALSE,
+  details_returned = FALSE)
+mFD_metrics <- c(FRic = mFD_results[[1]][1, "fric"],
+                 FEve = mFD_results[[1]][1, "feve"],
+                 FDiv = mFD_results[[1]][1, "fdiv"],
+                 FDis = mFD_results[[1]][1, "fdis"],
+                 RaoQ = mFD_results[[1]][1, "fmpd"])
 
-## disparity results?
-
-# FRic ref: Villéger, S., Mason, N.W.H., Mouillot, D., 2008: = convex hull volume in fundiversity?
-# FEve ref: Villéger, S., Mason, N.W.H., Mouillot, D., 2008: 
-# FDiv ref: Villéger S., Mason N. W. H., Mouillot D. (2008)
-# FDis ref: Laliberté, E., & Legendre, P. (2010)
-# RaoQ ref: Pavoine S., Dolédec S. (2005)
-
-dispRity_metrics <- c(FRic = func.ric(traits_birds), ## Same as fundiversity # different from FD
-                      FEve = func.eve(traits_birds),  ## Same as fundiversity # different from FD
-                      FDiv = func.div(traits_birds),  ## Same as fundiversity # different from FD 
-                      FDis = func.dis(traits_birds),  ## Same as fundiversity and FD
+## Disparity results
+dispRity_metrics <- c(FRic = func.ric(traits_birds),
+                      FEve = func.eve(traits_birds),
+                      FDiv = func.div(traits_birds),
+                      FDis = func.dis(traits_birds),
                       RaoQ = func.rao(traits_birds))
 
+comparisons <- rbind("FD" = FD_metrics, "fundiversity" = fundiversity_metrics, "mFD" = mFD_metrics,"dispRity" = dispRity_metrics)
+```
 
-microbenchmark(fd_fric(traits_birds), func.ric(traits_birds))
-microbenchmark(fd_feve(traits_birds), func.eve(traits_birds))
-microbenchmark(fd_fdiv(traits_birds), func.div(traits_birds))
-microbenchmark(fd_fdis(traits_birds), func.dis(traits_birds))
-microbenchmark(fd_raoq(traits_birds), func.rao(traits_birds))
+And here's what the results look like.
 
+```{r, echo = FALSE}
+kable::kable(comparisons)
+```
 
-## Reinvent the wheel:
-matrix <- traits_birds
-abundance <- matrix(sample(0:4, size = nrow(matrix), replace = TRUE, prob = c(0.04, 0.24, 0.24, 0.24, 0.24)), ncol = 1, dimnames = list(rownames(matrix)))
+Note that the `FD` results are quiet different in terms for `FRic` and `RaoQ` (and to some extent `FDiv`).
+The results from `mFD` for `RaoQ` differ slightly as well.
+I'm not entirely sure why the results are so different but I suspect it's because the `FD` and `mFD` packages use a lot more default options than `fundiversity` and `dispRity` (where the function does only one thing, vs. wrapper functions for `FD` and `mFD`).
+Maybe some option combinations in `FD` and `mFD` get to the extact same results.
 
-# FRic = convhull.volume * abundance
+# Performances
 
-# FEve = regularity of the species along it's minimum spanning tree * abundance
+This part is modified from the [performance vignette](https://github.com/funecology/fundiversity/blob/main/vignettes/_fundiversity_2-performance.Rmd) from the `fundiversity` package.
 
-# FDiv = Weighted deviations from the distance of the convex hull center
+<!-- This vignette presents some performance tests ran between `fundiversity` and other functional diversity packages. Note that to avoid the dependency on other packages, this vignette is [**pre-computed**](https://ropensci.org/technotes/2019/12/08/precompute-vignettes/). -->
 
-# FDis = Mean distance to the weighted centroid
+This test is based on the `fundiversity` inbuilt data set (~220 species, 8 sites, 4 traits).
 
-# RaoQ = Sum of the distances scaled by the the outer product of abundance
+Because the functions in `fundiversity` are already benchmarked against `mFD` and `FD` (and much faster!) I am skipping the comparisons between `dispRity` and `mFD` and `FD`.
+I think also the comparison is fairer between `fundiversity` and `dispRity` only because the `mFD` and `FD` are more wrapper functions. You can still the comparisons between `dispRity` and these packages by toggling on the commented relevant comparisons below.
 
-func.rao <- function(matrix, abundance = 1, method = "euclidean", ...) {
-
-    ## Distance matrix
-    distances <- check.dist.matrix(matrix, method = method)[[1]]
+To make the comparisons between `dispRity` and `fundiversity` comprehensive, I am running the code in `dispRity` in two different ways:
     
-    ## Relative abundance
-    if(length(c(abundance)) !=  1) {
-        relative_abundance <- rowSums(abundance)/sum(abundance)
-    } else {
-        relative_abundance <- rep(1/nrow(matrix), nrow(matrix))
-    }
+ 1. `dispRity_pipeline` using the pipelined function which takes a bit longer and is more comparable to what a user would typically use.
+ 2. `dispRity_raw` using the raw non-pipelined function which is the strict equivalent of functions above but without using the `dispRity` pipeline (and is thus maybe a bit more unfair in terms of comparison of usages).
 
-    ## Sum of the distances scaled by the the outer product of abundance
-    return(sum((relative_abundance %o% relative_abundance) * as.matrix(distances)))
+
+```r
+## Loading the fundiversity data
+library(fundiversity)
+data("traits_birds", package = "fundiversity")
+data("site_sp_birds", package = "fundiversity")
+
+## The function for the dispRity_raw comparisons
+raw.fun <- function(group, data, fun) return(fun(data[group != 0 ,, drop = FALSE]))
+
+```
+
+## Functional Dispersion (FDis)
+
+```r
+fdis_bench <- microbenchmark::microbenchmark(
+  dispRity_raw = {
+    apply(t(site_sp_birds), 2, raw.fun, data = traits_birds, fun = func.dis)
+  },
+  dispRity_pipeline = {
+    dispRity(custom.subsets(data = traits_birds, group = t(site_sp_birds), abundance = TRUE), metric = func.dis)
+  },
+  fundiversity = {
+    fundiversity::fd_fdis(traits_birds, site_sp_birds)
+  },
+  # FD = {
+  #   FD::fdisp(dist_traits_birds, site_sp_birds)
+  # },
+  # mFD = {
+  #   mFD::alpha.fd.multidim(traits_birds, site_sp_birds, ind_vect = "fdis",
+  #       scaling = FALSE, verbose = FALSE, details_returned = FALSE)
+  # },
+  times = 100
+)
+
+plot(fdis_bench, horizontal = TRUE, xlab = "time (ms)", ylab = "", main = "FDis benchmarking")
+```
+
+
+### Functional Divergence (FDiv)
+
+```r
+fdiv_bench <- microbenchmark::microbenchmark(
+  dispRity_raw = {
+    apply(t(site_sp_birds), 2, raw.fun, data = traits_birds, fun = func.div)
+  },
+  dispRity_pipeline = {
+    dispRity(custom.subsets(data = traits_birds, group = t(site_sp_birds), abundance = TRUE), metric = func.div)
+  },
+  fundiversity = fd_fdiv(traits_birds, site_sp_birds),
+  # mFD = mFD::alpha.fd.multidim(
+  #   traits_birds, site_sp_birds, ind_vect = "fdiv",
+  #   scaling = FALSE, verbose = FALSE
+  # ),
+  times = 100
+)
+
+plot(fdiv_bench, horizontal = TRUE, xlab = "time (ms)", ylab = "", main = "FDiv benchmarking")
+
+```
+
+
+### Functional Evenness (FEve)
+
+```r
+feve_bench <- microbenchmark::microbenchmark(
+  dispRity_raw = {
+    apply(t(site_sp_birds), 2, raw.fun, data = traits_birds, fun = func.eve)
+  },
+  dispRity_pipeline = {
+    dispRity(custom.subsets(data = traits_birds, group = t(site_sp_birds), abundance = TRUE), metric = func.eve)
+  },
+  fundiversity = fd_feve(traits_birds, site_sp_birds),
+  # mFD = mFD::alpha.fd.multidim(
+  #   traits_birds, site_sp_birds, ind_vect = "feve",
+  #   scaling = FALSE, verbose = FALSE
+  # ),
+  times = 100
+)
+
+plot(feve_bench, horizontal = TRUE, xlab = "time (ms)", ylab = "", main = "FEve benchmarking")
+
+```
+
+
+### Functional Richness (FRic)
+
+```r
+fric_bench <- microbenchmark::microbenchmark(
+  dispRity_raw = {
+    apply(t(site_sp_birds), 2, raw.fun, data = traits_birds, fun = func.ric)
+  },
+  dispRity_pipeline = {
+    dispRity(custom.subsets(data = traits_birds, group = t(site_sp_birds), abundance = TRUE), metric = func.ric)
+  },
+  fundiversity = fd_fric(traits_birds, site_sp_birds),
+  BAT_tree = BAT::alpha(
+    site_sp_birds, traits_birds
+  ),
+  # BAT_alpha_hull = BAT::hull.alpha(
+  #   BAT::hull.build(site_sp_birds, traits_birds)
+  # ),
+  # mFD = mFD::alpha.fd.multidim(
+  #   traits_birds, site_sp_birds, ind_vect = "fric",
+  #   scaling = FALSE, verbose = FALSE
+  # ),
+  times = 100
+)
+
+plot(fric_bench, horizontal = TRUE, xlab = "time (ms)", ylab = "", main = "FRic benchmarking")
+```
+
+
+### Rao's Quadratic Entropy (Q)
+
+```r
+raoq_bench <- fric_bench <- microbenchmark::microbenchmark(
+  dispRity_raw = {
+    apply(t(site_sp_birds), 2, raw.fun, data = traits_birds, fun = func.rao)
+  },
+  dispRity_pipeline = {
+    dispRity(custom.subsets(data = traits_birds, group = t(site_sp_birds), abundance = TRUE), metric = func.rao)
+  },
+  fundiversity = fd_raoq(traits_birds, site_sp_birds),
+  BAT_rao           = BAT::rao(
+    site_sp_birds, distance = traits_birds
+  ),
+  mFD_alpha_fd_hill = mFD::alpha.fd.hill(
+    site_sp_birds, dist_traits_birds, q = 2,
+    tau = "max"
+  ),
+  times = 30
+)
+
+plot(raoq_bench, horizontal = TRUE, xlab = "time (ms)", ylab = "", main = "RaoQ benchmarking")
+
+```
+
+
+
+# Benchmark within `fundiversity`
+
+We now proceed to the performance evaluation of functions within `fundiversity` with datasets of increasing sizes.
+
+## Increasing the number of species
+
+```{r bench-species-data}
+make_more_sp <- function(n) {
+  traits <- do.call(rbind, replicate(n, traits_birds, simplify = FALSE))
+  row.names(traits) <- paste0("sp", seq_len(nrow(traits)))
+
+  site_sp <- do.call(cbind, replicate(n, site_sp_birds, simplify = FALSE))
+  colnames(site_sp) <- paste0("sp", seq_len(ncol(site_sp)))
+
+  list(tr = traits, si = site_sp)
 }
 
+null_sp_1000   <- make_more_sp(5)
+null_sp_10000  <- make_more_sp(50)
+null_sp_100000 <- make_more_sp(500)
+```
 
+### Functional Richness
+
+```{r bench-species-fric, fig.cap = "Performance comparison of `fd_fric()` with increasing number of species."}
+bench_sp_fric <- microbenchmark::microbenchmark(
+  species_200    = fd_fric(     traits_birds, site_sp_birds),
+  species_1000   = fd_fric(  null_sp_1000$tr, null_sp_1000$si),
+  species_10000  = fd_fric( null_sp_10000$tr, null_sp_10000$si),
+  species_100000 = fd_fric(null_sp_100000$tr, null_sp_100000$si),
+  times = 30
+)
+
+ggplot2::autoplot(bench_sp_fric)
+bench_sp_fric
+```
+
+### Functional Divergence
+
+```{r bench-species-fdiv, fig.cap = "Performance comparison of `fd_fdiv()` with increasing number of species."}
+bench_sp_fdiv <- microbenchmark::microbenchmark(
+  species_200    = fd_fdiv(     traits_birds, site_sp_birds),
+  species_1000   = fd_fdiv(  null_sp_1000$tr, null_sp_1000$si),
+  species_10000  = fd_fdiv( null_sp_10000$tr, null_sp_10000$si),
+  species_100000 = fd_fdiv(null_sp_100000$tr, null_sp_100000$si),
+  times = 30
+)
+
+ggplot2::autoplot(bench_sp_fdiv)
+bench_sp_fdiv
+```
+
+### Rao's Quadratic Entropy
+
+```{r bench-species-raoq, fig.cap = "Performance comparison of `fd_raoq()` with increasing number of species."}
+bench_sp_raoq <- microbenchmark::microbenchmark(
+  species_200    = fd_raoq(     traits_birds, site_sp_birds),
+  species_1000   = fd_raoq(  null_sp_1000$tr, null_sp_1000$si),
+  species_10000  = fd_raoq( null_sp_10000$tr, null_sp_10000$si),
+  times = 30
+)
+
+ggplot2::autoplot(bench_sp_raoq)
+bench_sp_raoq
+```
+
+### Functional Evenness
+
+```{r bench-species-feve, fig.cap = "Performance comparison of `fd_feve()` with increasing number of species."}
+bench_sp_feve <- microbenchmark::microbenchmark(
+  species_200    = fd_feve(     traits_birds, site_sp_birds),
+  species_1000   = fd_feve(  null_sp_1000$tr, null_sp_1000$si),
+  species_10000  = fd_feve( null_sp_10000$tr, null_sp_10000$si),
+  times = 15
+)
+
+ggplot2::autoplot(bench_sp_feve)
+bench_sp_feve
+```
+
+### Comparing between indices
+
+```{r bench-species-compare, fig.cap="Performance comparison between functions for distinct indices in `fundiversity` with increasing number of species. Smoothed trend lines and standard error envelopes ares shown."}
+all_bench_sp <- list(fric = bench_sp_fric,
+                     fdiv = bench_sp_fdiv,
+                     raoq = bench_sp_raoq,
+                     feve = bench_sp_feve) %>%
+  bind_rows(.id = "fd_index") %>%
+  mutate(n_sp = gsub("species_", "", expr) %>%
+           as.numeric())
+
+all_bench_sp %>%
+  ggplot(aes(n_sp, time * 1e-9, color = fd_index)) +
+  geom_point(alpha = 1/3) +
+  geom_smooth() +
+  scale_x_log10() +
+  scale_y_log10() +
+  scale_color_brewer(type = "qual",
+                     labels = c(fric = "FRic", fdiv = "FDiv", raoq = "Rao's Q",
+                                feve = "FEve")) +
+  labs(title = "Performance comparison between indices",
+       x = "# of species", y = "Time (in seconds)",
+       color = "FD index") +
+  theme_bw() +
+  theme(aspect.ratio = 1)
+```
+
+## Increasing the number of sites
+
+```{r bench-sites-data}
+make_more_sites <- function(n) {
+  site_sp <- do.call(rbind, replicate(n, site_sp_birds, simplify = FALSE))
+  rownames(site_sp) <- paste0("s", seq_len(nrow(site_sp)))
+
+  site_sp
+}
+
+site_sp_100   <- make_more_sites(12)
+site_sp_1000  <- make_more_sites(120)
+site_sp_10000 <- make_more_sites(1200)
+```
+
+
+### Functional Richness
+
+```{r bench-sites-fric, fig.cap = "Performance comparison of `fd_fric()` with increasing number of sites."}
+bench_sites_fric <- microbenchmark::microbenchmark(
+  sites_10    = fd_fric(traits_birds, site_sp_birds),
+  sites_100   = fd_fric(traits_birds, site_sp_100),
+  sites_1000  = fd_fric(traits_birds, site_sp_1000),
+  sites_10000 = fd_fric(traits_birds, site_sp_10000),
+  times = 15
+)
+
+ggplot2::autoplot(bench_sites_fric)
+bench_sites_fric
+```
+
+### Functional Divergence
+
+```{r bench-sites-fdiv, fig.cap = "Performance comparison of `fd_fdiv()` with increasing number of sites."}
+bench_sites_fdiv <- microbenchmark::microbenchmark(
+  sites_10    = fd_fdiv(traits_birds, site_sp_birds),
+  sites_100   = fd_fdiv(traits_birds, site_sp_100),
+  sites_1000  = fd_fdiv(traits_birds, site_sp_1000),
+  sites_10000 = fd_fdiv(traits_birds, site_sp_10000),
+  times = 15
+)
+
+ggplot2::autoplot(bench_sites_fdiv)
+bench_sites_fdiv
+```
+
+### Rao's Quadratic Entropy
+
+```{r bench-sites-raoq, fig.cap = "Performance comparison of `fd_raoq()` with increasing number of sites."}
+bench_sites_raoq = microbenchmark::microbenchmark(
+  sites_10    = fd_raoq(traits = NULL, site_sp_birds, dist_traits_birds),
+  sites_100   = fd_raoq(traits = NULL, site_sp_100,   dist_traits_birds),
+  sites_1000  = fd_raoq(traits = NULL, site_sp_1000,  dist_traits_birds),
+  sites_10000 = fd_raoq(traits = NULL, site_sp_10000, dist_traits_birds),
+  times = 15
+)
+
+ggplot2::autoplot(bench_sites_raoq)
+bench_sites_raoq
+```
+
+### Functional Evenness
+
+```{r bench-sites-feve, fig.cap = "Performance comparison of `fd_feve()` with increasing number of sites"}
+bench_sites_feve <- microbenchmark::microbenchmark(
+  sites_10    = fd_feve(traits = NULL, site_sp_birds, dist_traits_birds),
+  sites_100   = fd_feve(traits = NULL, site_sp_100,   dist_traits_birds),
+  sites_1000  = fd_feve(traits = NULL, site_sp_1000,  dist_traits_birds),
+  sites_10000 = fd_feve(traits = NULL, site_sp_10000, dist_traits_birds),
+  times = 15
+)
+
+ggplot2::autoplot(bench_sites_feve)
+bench_sites_feve
+```
+
+
+### Comparing between indices
+
+```{r bench-sites-compare, fig.cap = "Performance comparison between functions for distinct indices in `fundiversity` with increasing number of sites. Smoothed trend lines and standard error envelopes ares shown."}
+all_bench_sites <- list(fric = bench_sites_fric,
+                        fdiv = bench_sites_fdiv,
+                        raoq = bench_sites_raoq,
+                        feve = bench_sites_feve) %>%
+  bind_rows(.id = "fd_index") %>%
+  mutate(n_sites = as.numeric(gsub("sites", "", expr, fixed = TRUE)))
+
+all_bench_sites %>%
+  ggplot(aes(n_sites, time * 1e-9, color = fd_index)) +
+  geom_point(alpha = 1/3) +
+  geom_smooth() +
+  scale_x_log10() +
+  scale_y_log10() +
+  scale_color_brewer(type = "qual",
+                     labels = c(fric = "FRic", fdiv = "FDiv", raoq = "Rao's Q",
+                                feve = "FEve")) +
+  labs(title = "Performance comparison between indices",
+       x = "# of sites", y = "Time (in seconds)",
+       color = "FD index") +
+  theme_bw() +
+  theme(aspect.ratio = 1)
+```
+
+<details>
+<summary>Session info of the machine on which the benchmark was ran and time it took to run</summary>
+
+```{r sessioninfo, echo = FALSE}
+tictoc::toc(
+  func.toc = function(x, y, msg) tictoc::toc.outmsg(
+    x, y, paste0(msg, " seconds needed to generate this document")
+    )
+)
+sessioninfo::session_info()
+```
+
+</details>
+
+# References
+
+```{js, echo=FALSE}
+(function() {
+  var codes = document.querySelectorAll('.collapsable-warnings');
+  var code, i, d, s, p;
+  for (i = 0; i < codes.length; i++) {
+    code = codes[i];
+    p = code.parentNode;
+    d = document.createElement('details');
+    s = document.createElement('summary');
+    s.innerText = 'Warnings';
+    // <details><summary>Details</summary></details>
+    d.appendChild(s);
+    // move the code into <details>
+    p.replaceChild(d, code);
+    d.appendChild(code);
+  }
+})();
 ```
