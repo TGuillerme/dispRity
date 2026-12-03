@@ -489,8 +489,16 @@ test_that("custom.subsets works with an abundance matrix", {
     expect_equal(test$abundance[[1]], abundance_data)
     expect_equal(names(test$subsets), colnames(abundance_data))
 
-    names <- apply(group, 2, function(x) return(names(which(x != 0))))
+    names <- apply(abundance_data, 2, function(x) return(names(which(x != 0))))
     for(group in 1:4) {
         expect_equal(c(test$subsets[[group]]$elements), which(rownames(BeckLee_mat50) %in% names[[group]]))
     }
+
+    ## record the link between the abundance and subsets
+    expect_equal(capture.output(test), 
+        c(
+        " ---- dispRity object ---- ",
+        "4 customised subsets based on abundance for 50 elements in one matrix with 1 associated abundance matrix:",
+        "    site1, site2, site3, site4." 
+    ))
 })

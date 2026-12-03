@@ -67,6 +67,7 @@ custom.subsets <- function(data, group, tree = NULL, dist.data = FALSE, abundanc
     ## DATA
 
     ## Recycle abundance if needed
+    link_abundance <- FALSE
     if(missing(abundance)) {
         ## Check if data contained a abundance matrix
         if(is(data, "dispRity") && !is.null(data$abundance)) {
@@ -81,7 +82,8 @@ custom.subsets <- function(data, group, tree = NULL, dist.data = FALSE, abundanc
             abundance <- group
             ## Binarise the group variable
             group <- apply(group, 2, function(x) return(which(x != 0)))
-            # group <- ifelse(group == 0, FALSE, TRUE)
+            ## Record the abundance link
+            link_abundance <- TRUE
         }
     }
 
@@ -150,9 +152,9 @@ custom.subsets <- function(data, group, tree = NULL, dist.data = FALSE, abundanc
     ## Attach the tree
     if(group_class == "phylo" || !is.null(tree)) {
         ## Output as a dispRity object (with tree)
-        return(make.dispRity(data = data, call = list("subsets" = "customised", "dist.data" = dist.data), subsets = subsets_list, tree = tree, abundance = abundance))
+        return(make.dispRity(data = data, call = list("subsets" = "customised", "dist.data" = dist.data, link.abundance = link_abundance), subsets = subsets_list, tree = tree, abundance = abundance))
     } else {
         ## Output as a dispRity object
-        return(make.dispRity(data = data, call = list("subsets" = "customised", "dist.data" = dist.data), subsets = subsets_list, abundance = abundance))
+        return(make.dispRity(data = data, call = list("subsets" = "customised", "dist.data" = dist.data, link.abundance = link_abundance), subsets = subsets_list, abundance = abundance))
     }
 }

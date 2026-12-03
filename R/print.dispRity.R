@@ -316,10 +316,18 @@ print.dispRity <- function(x, all = FALSE, ...) {
                 ## Get the method
                 method <- x$call$subsets
 
+                # Get the abundance based
+                subset_base <- "subsets for"
+                if(method[1] == "customised") {
+                    if(!is.null(x$call$link.abundance) && x$call$link.abundance) {
+                        subset_base <- "subsets based on abundance for"
+                    }
+                }
+
                 switch(method[1],
                     "discrete"   = cat(paste(length(subsets), method[1], "time subsets for", nrow(x$matrix[[1]]), "elements")),
                     "continuous" = cat(paste(length(subsets), paste(method[1], " (", method[2],")", sep = ""), "time subsets for", nrow(x$matrix[[1]]), "elements")),
-                    "customised" = cat(paste(length(subsets), method[1], "subsets for", nrow(x$matrix[[1]]), "elements")),
+                    "customised" = cat(paste(length(subsets), method[1], subset_base, nrow(x$matrix[[1]]), "elements")),
                     "covar"      = cat(paste(length(subsets), method[1], "subsets for", nrow(x$matrix[[1]]), "elements"))
                     )
 
