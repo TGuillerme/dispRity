@@ -7,24 +7,26 @@
 \alias{cust.subsets}
 \title{Separating data into custom subsets.}
 \usage{
-custom.subsets(data, group, tree = NULL, dist.data = FALSE, abundance)
+custom.subsets(data, group, tree = NULL, dist.data = FALSE, abundance = NULL)
 }
 \arguments{
 \item{data}{A \code{matrix}, a \code{list} of matrices or a \code{dispRity} object.}
 
-\item{group}{Either a \code{list} of row numbers or names to be used as different groups, a \code{data.frame} with the same \eqn{k} elements as in \code{data} as rownames, a \code{factor} or a \code{logical} vector. If \code{group} is a \code{phylo} object matching \code{data}, groups are automatically generated as clades (and the tree is attached to the resulting \code{dispRity} object).}
+\item{group}{Either a \code{list} of row numbers or names to be used as different groups, a \code{data.frame} with the same \eqn{k} elements as in \code{data} as rownames, an abundance \code{matrix} (with \code{abundance = TRUE}), a \code{factor} or a \code{logical} vector. If \code{group} is a \code{phylo} object matching \code{data}, groups are automatically generated as clades (and the tree is attached to the resulting \code{dispRity} object).}
 
 \item{tree}{\code{NULL} (default) or an optional \code{phylo} or \code{multiPhylo} object to be attached to the data.}
 
 \item{dist.data}{A \code{logical} value indicating whether to treat the data as distance data (\code{TRUE}) or not (\code{FALSE} - default).}
 
-\item{abundance}{Optional, an abundance data matrix matching the input data (see \code{\link{make.dispRity}} for more details). If the input data contained an abundance matrix already, this one is overridden. If set to \code{NULL} abundance is removed.}
+\item{abundance}{Optional, an abundance data matrix matching the input data (see \code{\link{make.dispRity}} for more details). If the input data contained an abundance matrix already, this one is overridden. If set to \code{NULL} abundance is removed. If the \code{group} argument is an abundance matrix, set \code{abundance = TRUE} to convert it into presence/absence groups.}
 }
 \description{
 Splits the data into a customized subsets list.
 }
 \details{
 Note that every element from the input data can be assigned to multiple groups!
+
+If \code{group} is an abundance \code{"matrix"} with the option \code{abundance = TRUE}, the rows have to be elements corresponding to \code{data} and the columns are different grouping variables (e.g. field sites, etc). The groups are formed based on the species presence based on these grouping variables (e.g. if "site 1" has 1, 0.2, or 8 for "species A", "species A" is added to group "site 1"). The abundance matrix is then automatically recycled as a \code{$abundance} element.
 }
 \examples{
 ## Generating a dummy ordinated matrix

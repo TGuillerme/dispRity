@@ -82,7 +82,7 @@ The currently implemented dimension-level 1 metrics are:
             \item \code{<a numeric vector>}: finally, you can directly provide a numeric vector of eigen values. This method is never automatically selected and overrides any other options.
      }
 
-  \item \code{func.div}: The functional divergence (Villeger et al. 2008): the weighted deviations from the distance of the convex hull center. If the matrix used is not a distance matrix, the distance method can be passed using, for example, \code{method = "euclidean"} (default).
+  \item \code{func.div}: The functional divergence (Villeger et al. 2008): the weighted deviations from the distance of the convex hull center. If the matrix used is not a distance matrix, the distance method can be passed using, for example, \code{method = "euclidean"} (default). \emph{NOTE} that in Villeger et al. 2008, this metric is based on \eqn{gk}, the centroid of the traitspace. In its implementation in numerous packages though, \eqn{gk} has been calculated as the centre of the convex hull (in the packages \code{FD}, \code{mFD} and \code{fundiversity}). You can toggle between the true definition using \code{use.convex.hull = FALSE} to use the true centroid or \code{use.convex.hull = TRUE} (default) to use the commonly used convex hull center. 
 
   \item \code{func.dis}: The functional dissimilarity (Laliberte \& Legendre 2010): The average distance of all elements to the weighted centroid. If the matrix used is not a distance matrix, the distance method can be passed using, for example, \code{method = "euclidean"} (default).
 
