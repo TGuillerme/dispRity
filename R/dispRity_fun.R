@@ -330,7 +330,7 @@ abundance.decompose <- function(matrix, abundance, bs_rows, bs_cols, fun, abunda
 }
 
 ## Applying the function to one matrix (or two if nrow is not null)
-# one_matrix <- data$matrix[[1]] ; warning("DEBUG: dispRity_fun")
+# one_matrix <- data_list[[1]] ; warning("DEBUG: dispRity_fun")
 # bootstrap <- na.omit(one_subsets_bootstrap) ; warning("DEBUG: dispRity_fun")
 # fun <- first_metric ; warning("DEBUG: dispRity_fun")
 # dimensions <- data$call$dimensions ; warning("DEBUG: dispRity_fun")
@@ -362,7 +362,7 @@ decompose.base <- function(one_matrix, bootstrap, dimensions, fun, nrow, abundan
 }
 
 ## Same as decompose but including the tree argument
-# one_matrix <- matrices[[1]] ; warning("DEBUG: dispRity_fun")
+# one_matrix <- data_list[[1]] ; warning("DEBUG: dispRity_fun")
 # one_tree <- trees[[1]] ; warning("DEBUG: dispRity_fun")
 # bootstrap <- na.omit(one_subsets_bootstrap) ; warning("DEBUG: dispRity_fun")
 # fun <- first_metric ; warning("DEBUG: dispRity_fun")
@@ -568,7 +568,7 @@ decompose.matrix.wrapper <- function(one_subsets_bootstrap, fun, data, use_array
 
         if(length(data$matrix) == 1) {
             ## data is a lit of a single matrix
-            results_out <- apply(one_subsets_bootstrap, 2, decompose.matrix, fun = fun, data = data, nrow = nrow, use_tree = use_tree, dist_help = dist_help, dist.data = dist.data, by.col = by.col, data_target = data_target,...)
+            results_out <- apply(one_subsets_bootstrap, 2, decompose.matrix, fun = fun, data = data, nrow = nrow, use_tree = use_tree, dist_help = dist_help, dist.data = dist.data, by.col = by.col, data_target = data_target, ...)
 
             ## Outputs a matrix
             if(!is(results_out, "matrix")) {
@@ -679,6 +679,7 @@ disparity.bootstraps <- function(one_subsets_bootstrap, metrics_list, data, matr
 ## Lapply wrapper for disparity.bootstraps function
 # subsets <- lapply_loop[[1]] ; warning("DEBUG: dispRity_fun")
 lapply.wrapper <- function(subsets, metrics_list, data, matrix_decomposition, verbose, metric_has_tree = rep(FALSE, length(metrics_list)), dist_help = NULL, dist.data = FALSE, do_by.col = FALSE, metric_target = rep("matrix", 3), ...) {
+
     if(verbose) {
         ## Making the verbose version of disparity.bootstraps
         body(disparity.bootstraps)[[2]] <- substitute(message(".", appendLF = FALSE))
@@ -696,8 +697,22 @@ lapply.wrapper <- function(subsets, metrics_list, data, matrix_decomposition, ve
         by.col <- NULL
     }
 
+    ## Toggle abundance matrix column if linked to the custom.subsets
+    if(!is.null(data$call$link.abundance) && data$call$link.abundance) {
+        ## Get the first subset corresponding to the abundance columns
+        subsets_matches <- lapply(data$subsets, function(x) c(x$elements))
+        matching_subset <- 1
+        while(!all(subsets_matches[[1]] %in% c(subsets$elements))) {
+            subsets_matches <- subsets_matches[-1]
+            matching_subset <- matching_subset + 1
+        }
+        ## Only select the column of interest in abundance
+        data$abundance  <- lapply(data$abundance, function(x, matching_subset) x[, matching_subset, drop = FALSE], matching_subset = matching_subset)
+    }
+
     return(lapply(subsets, disparity.bootstraps, metrics_list, data, matrix_decomposition, metric_has_tree, dist_help, dist.data, by.col, metric_target, ...))
 }
+
 mapply.wrapper <- function(lapply_loop, data, metrics_list, matrix_decomposition, verbose, metric_has_tree, dist_help = NULL, dist.data = FALSE, do_by.col = FALSE, metric_target = "matrix", ...) {
     return(lapply(lapply_loop, lapply.wrapper,
         metrics_list = metrics_list,
