@@ -729,6 +729,19 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                 }
             }
             # n <- length(pre_tree$tip.label)
+            old_tree <- tree ## set for reference later
+
+            for (i in 1:nrow(bisecters)) { ## add in the nodes at 66
+                pair <- bisecters[i,1:2]
+                pair_node_number <- convert.node.label(pair, tree)
+                tree <- add.internal.node.cp(tree, pair_node_number, changepoint)
+                tree <- ape::reorder.phylo(tree, order = "cladewise")
+                tip_id <- match(bisecters[i,2], pre_tree$tip.label)
+                ## convert pre_tree/mat bisecting children labels (tip labels)
+                rownames(pre_mat)[tip_id] <- tree$node.label[length(tree$node.label)]
+                pre_tree$tip.label[match(bisecters[i,2], pre_tree$tip.label)] <- tree$node.label[length(tree$node.label)] ## takes last element of the node label because that is most recent one added
+            }
+
 
             rrphylo_fit <- RRphylo::RRphylo(tree = pre_tree, y = pre_mat)
             rrphylo_tree <- rrphylo_fit$tree ## extract tree
@@ -751,23 +764,45 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
 
             merged_rates <- merge(pre_cp_rate_df, rates, by = "branch_id") ## merge rates by branch id
 
-            old_tree <- tree ## set for reference later
-
-            for (i in 1:nrow(bisecters)) { ## add in the nodes at 66
-                pair <- bisecters[i,1:2]
-                pair_node_number <- convert.node.label(pair, tree)
-                tree <- add.internal.node.cp(tree, pair_node_number, changepoint)
-                tree <- ape::reorder.phylo(tree, order = "cladewise")
-            }
+            # for (i in 1:nrow(bisecters)) { ## add in the nodes at 66
+            #     pair <- bisecters[i,1:2]
+            #     pair_node_number <- convert.node.label(pair, tree)
+            #     tree <- add.internal.node.cp(tree, pair_node_number, changepoint)
+            #     tree <- ape::reorder.phylo(tree, order = "cladewise")
+            # }
 
             added_nodes <- setdiff(tree$node.label, old_tree$node.label)
+
+
+            #### split up by projecting forward per bisecting lineage
+            ancestors <- list()
+            for (i in seq_along(added_nodes)){
+                ancestors[[i]] <- phangorn::Ancestors(tree, added_nodes[i])
+                ancestors[[i]] <- convert.node.number(ancestors[[i]], tree)
+                ancestors[[i]] <- ancestors[[i]][ancestors[[i]] != tree$node.label[1]] ## remove root node
+                ancestors[[i]] <- append(ancestors[[i]], added_nodes[i])
+            }
+            names(ancestors) <- added_nodes
+
+            rate_distributions <- lapply(ancestors, function(x){ ## loop over each bisecting lineage
+                rate_df <- data.frame()
+                sapply(x, function(branch){
+                    rate_df[i,] <- merged_rates[merged_rates$child == branch,]
+                })
+            })
+
+
+            ## so it samples by a reverse exponential dist of what has already occured. but it needs to be iterative, i.e the second branch to be sampled needs to sample from a distribution that includes the previously sampled branch. so the distribution changes each time.
+
+
+
 
             # whole_tree_dist <- dist.nodes(tree)
             # rownames(whole_tree_dist) <- colnames(whole_tree_dist) <- convert.node.number(colnames(whole_tree_dist), tree)
 
             # branch_lengths <- cbind(apply(tree$edge, 2, convert.node.number, tree), tree$edge.length)
 
-            node_dist <- as.matrix(ape::dist.nodes(tree)) 
+            node_dist <- as.matrix(ape::dist.nodes(tree))
 
             n_edges <- nrow(tree$edge)
             midpoint_dist <- matrix(0, n_edges, n_edges)
@@ -789,10 +824,31 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             child_names <- convert.node.number(tree$edge[,2],tree) ## name by the child of branch
             dimnames(midpoint_dist) <- list(child_names, child_names)
 
+            # D_pre_pre <- midpoint_dist[subset(tree.age(tree), ages >= changepoint & elements != tree$node.label[1])$elements, subset(tree.age(tree), ages >= changepoint & elements != tree$node.label[1])$elements, drop = FALSE]
+
+            # D_post_post <- midpoint_dist[subset(tree.age(tree), ages < changepoint )$elements, subset(tree.age(tree), ages < changepoint )$elements, drop = FALSE]
+
+            # D_pre_post <- midpoint_dist[subset(tree.age(tree), ages >= changepoint & elements != tree$node.label[1])$elements, subset(tree.age(tree), ages < changepoint )$elements, drop = FALSE]
+
+            # ## rename rrphylo bisected
+
+            # for (i in 1:nrow(bisecters)){
+            #     tip_name <- bisecters[i,2]
+            #     merged_rates[merged_rates$child == tip_name,]$child <- added_nodes[i]
+            # }
 
 
 
 
+            ## @@@TODO: the tips in rrphylo tree need to match the nodes in the updated tree.
+
+            # rate_idx <- match(child[pre_edges], merged_rates$branch_id)
+            # if (anyNA(rate_idx)) {
+            #     stop("Could not match every pre-changepoint edge to an estimated rate.")
+            # }
+            # r_pre <- merged_rates$rate[rate_idx]
+            r_pre <- data.frame(child = merged_rates$child,rate = merged_rates$rate.1)
+            r_pre <- r_pre[order(match(r_pre$child, rownames(D_pre_pre))),]$rate
 
 
 
@@ -894,7 +950,7 @@ create.patristic.distance.matrix <- function(tree, rates){
 
 convert.node.number <- function(id, tree) {
     id <- sapply(id, function(x) {
-        if(grepl("^[-+]?[0-9]*\\.?[0-9]+$", trimws(as.character(x)))) { 
+        if(grepl("^[-+]?[0-9]*\\.?[0-9]+$", trimws(as.character(x)))) { ## get anything that contains a number in it
                 ## making sure it is a number
             tree_labels <- c(tree$tip.label, tree$node.label)
             tree_labels[as.numeric(x)]
@@ -907,18 +963,6 @@ convert.node.number <- function(id, tree) {
 convert.node.label <- function(id, tree) {
     node_labels <- c(tree$tip.label, tree$node.label)
     return(match(id, node_labels)) 
-}
-
-# r_pre: pre-tau branch rates for one axis; D_pp, D_np, D_nn: patristic distances between
-# branch midpoints (pre-pre, new-pre, new-new). Not run; check RRphylo's rate/branch ordering.
-kern <- function(D, s2, ell) s2 * exp(-D / ell)
-draw_rates <- function(r_pre, mu, s2, ell, nug, D_pp, D_np, D_nn) {
-  Kpp <- kern(D_pp, s2, ell) + diag(nug, nrow(D_pp))
-  Knp <- kern(D_np, s2, ell)
-  A   <- Knp %*% solve(Kpp)
-  m   <- mu + A %*% (r_pre - mu)
-  V   <- kern(D_nn, s2, ell) - A %*% t(Knp) + diag(1e-8, nrow(D_nn))
-  m + t(chol(V)) %*% rnorm(nrow(V))
 }
 
 # Source - https://stackoverflow.com/a/78419848
@@ -979,3 +1023,15 @@ add.internal.node.cp <- function(tree, element.IDs, cp) {
     before <- matrix[1:row.number-1,]
     new_matrix <- rbind(before, row, after)
 }
+
+# # r_pre: pre-tau branch rates for one axis; D_pp, D_np, D_nn: patristic distances between
+# # branch midpoints (pre-pre, new-pre, new-new). Not run; check RRphylo's rate/branch ordering.
+# kern <- function(D, s2, ell) s2 * exp(-D / ell)
+# draw.rates <- function(r_pre, mu, s2, ell, nug, D_pp, D_np, D_nn) {
+#   Kpp <- kern(D_pp, s2, ell) + diag(nug, nrow(D_pp))
+#   Knp <- kern(D_np, s2, ell)
+#   A   <- Knp %*% solve(Kpp)
+#   m   <- mu + A %*% (r_pre - mu)
+#   V   <- kern(D_nn, s2, ell) - A %*% t(Knp) + diag(1e-8, nrow(D_nn))
+#   m + t(chol(V)) %*% rnorm(nrow(V))
+# }
