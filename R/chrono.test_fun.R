@@ -743,7 +743,7 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             }
 
 
-            rrphylo_fit <- RRphylo::RRphylo(tree = pre_tree, y = pre_mat)
+            rrphylo_fit <- RRphylo::RRphylo(tree = pre_tree, y = pre_mat) ## @@@ note that aces can be included here
             rrphylo_tree <- rrphylo_fit$tree ## extract tree
 
             rates <- data.frame(branch_id =convert.node.number(rownames(rrphylo_fit$multiple.rates),rrphylo_tree), rate = rrphylo_fit$multiple.rates)
@@ -816,7 +816,7 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             post_cp_clades <- lapply(added_nodes, extract.clade, phy = tree)
             names(post_cp_clades) <- added_nodes
 
-
+            ## extract distance matrices for each projected clade
             patristic_distances <- list()
             for (i in names(ancestors)){
                 anc <- ancestors[[i]]
@@ -824,15 +824,51 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                 patristic_distances[[i]] <- midpoint_dist[c(anc, future_lineages$tip.label, future_lineages$node.label[-1]), c(anc, future_lineages$tip.label, future_lineages$node.label[-1])] ## take a way the first node label because is a duplicate of what is in `anc`
             }
 
-            calc.sample.probs <- function(patristic_distances, post_cp_clades){
-                for (i in names(patristic_distances)){
-                    
+            scaled_dist <- list()
+            for (i in names(patristic_distances)){
+                dist <- patristic_distances[[i]]
+                dist[!upper.tri(dist)] <- NA ## extract the upper tri (removes the diag 0s)
+                scaled_dist[[i]] <- dist/tree$root.time ## scale the probability of sampling by tree time
+            }
+
+
+            repeat {}
+                # lapply(post_cp_clades, function(x){
+                projected_rates <- list()
+                for (i in names(scaled_dist)){
+                    edge <- post_cp_clades[[i]]$edge ## get the future clade edge table
+                    for (j in 1:ncol(edge)){
+                        b <- edge[j,]
+                        child <- convert.node.number(b, post_cp_clades[[i]])[2] ## get the child node
+                        dists <- scaled_dist[[i]][,child] ## get the dists for this child
+                        rate_dist <- rate_distributions[[i]]
+                        rate_cols <- grep("^rate", names(rate_dist), value = TRUE)
+                        weights <- unname(dists[match(rate_dist$child, names(dists))]) ## matched them
+                        w_mu <- sapply(rate_cols, function(col){
+                            weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ## calculate weighted mean
+                        }) ## calculate weighted mean
+
+                        w_sd <- sapply(rate_cols, function(col){
+                            v <- weighted.mean( (rate_dist[[col]] - weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ) ^2, w = weights, na.rm = TRUE) ## weighted variance
+                            sqrt(v) ## returns sd
+                        })
+
+                        
+
+                    }
+
                 }
-            }
 
-            simulate.forward.rates <- function(patristic_distances, post_cp_clades, ancestors, alpha, tau){
 
-            }
+
+
+
+            ## weighted mean defines the normal distribution
+            ## stdev is the variance across 
+
+            # simulate.forward.rates <- function(patristic_distances, post_cp_clades, ancestors, alpha, tau){
+
+            # }
 
 
 
