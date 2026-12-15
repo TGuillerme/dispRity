@@ -813,7 +813,7 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             dimnames(midpoint_dist) <- list(child_names, child_names)
 
 
-            post_cp_clades <- lapply(added_nodes, extract.clade, phy = tree)
+            post_cp_clades <- lapply(added_nodes, extract.clade, phy = tree, collapse.singles = TRUE) #@@@ this keeps the parent node when Ntips= 1, but removes it if higher. need to sort
             names(post_cp_clades) <- added_nodes
 
             ## extract distance matrices for each projected clade
@@ -837,24 +837,28 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                 projected_rates <- list()
                 for (i in names(scaled_dist)){
                     edge <- post_cp_clades[[i]]$edge ## get the future clade edge table
+                    # edge<- cbind(edge, rep(NA_real_, nrow(edge))) ## adds new column to edge for where rates go
+
                     for (j in 1:ncol(edge)){
                         b <- edge[j,]
                         child <- convert.node.number(b, post_cp_clades[[i]])[2] ## get the child node
                         dists <- scaled_dist[[i]][,child] ## get the dists for this child
                         rate_dist <- rate_distributions[[i]]
                         rate_cols <- grep("^rate", names(rate_dist), value = TRUE)
-                        weights <- unname(dists[match(rate_dist$child, names(dists))]) ## matched them
+                        weights <- 1 - unname(dists[match(rate_dist$child, names(dists))]) ## 1 -  because lower dist = higher weight
                         w_mu <- sapply(rate_cols, function(col){
                             weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ## calculate weighted mean
                         }) ## calculate weighted mean
-
                         w_sd <- sapply(rate_cols, function(col){
                             v <- weighted.mean( (rate_dist[[col]] - weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ) ^2, w = weights, na.rm = TRUE) ## weighted variance
                             sqrt(v) ## returns sd
                         })
 
-                        
+                        child_rates <- do.call(cbind, Map(function(x, y){
+                            rnorm(1, mean = x, sd = y) ##  draw rate
+                        },w_mu, w_sd))
 
+                        rate_dist <- rbind(rate_dist, cbind(data.frame(branch_id = child, parent = convert.node.number(b, post_cp_clades[[i]])[1], child = child), child_rates))
                     }
 
                 }
