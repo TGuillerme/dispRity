@@ -785,22 +785,12 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             names(ancestors) <- added_nodes
 
             rate_distributions <- lapply(ancestors, function(x){ ## loop over each bisecting lineage
-                rate_df <- data.frame()
-                sapply(x, function(branch){
-                    rate_df[i,] <- merged_rates[merged_rates$child == branch,]
-                })
+                idx <- match(x, merged_rates$child)
+                merged_rates[idx, , drop = FALSE]
             })
-
 
             ## so it samples by a reverse exponential dist of what has already occured. but it needs to be iterative, i.e the second branch to be sampled needs to sample from a distribution that includes the previously sampled branch. so the distribution changes each time.
 
-
-
-
-            # whole_tree_dist <- dist.nodes(tree)
-            # rownames(whole_tree_dist) <- colnames(whole_tree_dist) <- convert.node.number(colnames(whole_tree_dist), tree)
-
-            # branch_lengths <- cbind(apply(tree$edge, 2, convert.node.number, tree), tree$edge.length)
 
             node_dist <- as.matrix(ape::dist.nodes(tree))
 
@@ -819,23 +809,33 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                     midpoint_dist[i, j] <- midpoint_dist[j, i] <- d
                 }
             }
-
-
             child_names <- convert.node.number(tree$edge[,2],tree) ## name by the child of branch
             dimnames(midpoint_dist) <- list(child_names, child_names)
 
-            # D_pre_pre <- midpoint_dist[subset(tree.age(tree), ages >= changepoint & elements != tree$node.label[1])$elements, subset(tree.age(tree), ages >= changepoint & elements != tree$node.label[1])$elements, drop = FALSE]
 
-            # D_post_post <- midpoint_dist[subset(tree.age(tree), ages < changepoint )$elements, subset(tree.age(tree), ages < changepoint )$elements, drop = FALSE]
+            post_cp_clades <- lapply(added_nodes, extract.clade, phy = tree)
+            names(post_cp_clades) <- added_nodes
 
-            # D_pre_post <- midpoint_dist[subset(tree.age(tree), ages >= changepoint & elements != tree$node.label[1])$elements, subset(tree.age(tree), ages < changepoint )$elements, drop = FALSE]
 
-            # ## rename rrphylo bisected
+            patristic_distances <- list()
+            for (i in names(ancestors)){
+                anc <- ancestors[[i]]
+                future_lineages <- post_cp_clades[[i]]
+                patristic_distances[[i]] <- midpoint_dist[c(anc, future_lineages$tip.label, future_lineages$node.label[-1]), c(anc, future_lineages$tip.label, future_lineages$node.label[-1])] ## take a way the first node label because is a duplicate of what is in `anc`
+            }
 
-            # for (i in 1:nrow(bisecters)){
-            #     tip_name <- bisecters[i,2]
-            #     merged_rates[merged_rates$child == tip_name,]$child <- added_nodes[i]
-            # }
+            calc.sample.probs <- function(patristic_distances, post_cp_clades){
+                for (i in names(patristic_distances)){
+                    
+                }
+            }
+
+            simulate.forward.rates <- function(patristic_distances, post_cp_clades, ancestors, alpha, tau){
+
+            }
+
+
+
 
 
 
@@ -940,6 +940,9 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
     return(control)
 
 }
+
+
+
 
 
 
