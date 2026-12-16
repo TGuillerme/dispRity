@@ -832,37 +832,38 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                 scaled_dist[[i]] <- dist/tree$root.time ## scale the probability of sampling by tree time
             }
 
-
-            repeat {}
+            rate_distribution_sim <- replicate(nsim, rate_distributions, simplify = FALSE)
+            for (rep in seq_len(nsim)){
                 # lapply(post_cp_clades, function(x){
                 projected_rates <- list()
                 for (i in names(scaled_dist)){
                     edge <- post_cp_clades[[i]]$edge ## get the future clade edge table
                     # edge<- cbind(edge, rep(NA_real_, nrow(edge))) ## adds new column to edge for where rates go
-                    edge <- apply(edge, 2, convert.node.number, post_cp_clades[[i]]) ## convert to node labels for ease of use
+                    edge[] <- vapply(edge, convert.node.number,character(1), post_cp_clades[[i]]) ## convert to node labels for ease of use
 
                     nested_edge_list <- create.nested.edge.table(edge)
 
-                    # int_nodes <- unique(edge[,1])
+                    for (j in names(nested_edge_list)){
 
-                    # split_edge <- list()
-                    # for (int in int_nodes){
-                    #     split_edge[[i]] <- edge[edge[,1] == int, , drop = FALSE]
-                    # } ## split it up so that rates are passed down
-
-
-
-                    for (j in names(split_edge)){
-
-                        e <- split_edge[[j]]
-                        rate_dist_list <- list()
-                        rate_dist_list[[j]] <- rate_distributions[[i]]
-                        for (k in 1:ncol(e)){
+                        e <- nested_edge_list[[j]]
+                        # rate_dist_list <- list()
+                        # rate_dist_list[[j]] <- rate_distributions[[i]]
+                        for (k in seq_len(nrow(e))){
                             b <- e[k,]
                             child <- b[2] ## get the child node
-                            dists <- scaled_dist[[i]][,child] ## get the dists for this child
+                            # dists <- scaled_dist[[i]][,child] ## get the dists for this child
+                            # # dists <- vapply(rate_dist$child, function(branch) {
+                            # #     d <- scaled_dist[[i]][branch, child]
+                            # #     if (is.na(d)) d <- scaled_dist[[i]][child, branch]
+                            # #     d
+                            # # }, numeric(1))
                             anc <- convert.node.number(phangorn::Ancestors(tree, child), tree)##ancestors of child
-                            rate_dist <- rate_distributions[[i]][rate_distributions[[i]]$child %in% anc,]  ##@@@ implement where rate gets filtered by ancestors
+                            rate_dist <- rate_distribution_sim[[rep]][[i]][rate_distribution_sim[[rep]][[i]]$child %in% anc,]  ##@@@ implement where rate gets filtered by ancestors
+                             dists <- vapply(rate_dist$child, function(branch) {
+                                d <- scaled_dist[[i]][branch, child]
+                                if (is.na(d)) d <- scaled_dist[[i]][child, branch]
+                                d
+                            }, numeric(1))
                             rate_cols <- grep("^rate", names(rate_dist), value = TRUE)
                             weights <- 1 - unname(dists[match(rate_dist$child, names(dists))]) ## 1 -  because lower dist = higher weight
                             w_mu <- sapply(rate_cols, function(col){
@@ -877,13 +878,13 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                                 rnorm(1, mean = x, sd = y) ##  draw rate from normal distribution
                             },w_mu, w_sd))
 
-                            rate_dist <- rbind(rate_dist, cbind(data.frame(branch_id = child, parent = convert.node.number(b, post_cp_clades[[i]])[1], child = child), child_rates))
+                            rate_distribution_sim[[rep]][[i]] <- rbind(rate_distribution_sim[[rep]][[i]], cbind(data.frame(branch_id = child, parent = convert.node.number(b, post_cp_clades[[i]])[1], child = child), child_rates)) ## append the new rates onto rate distributions, which will be accessed again on l.856
                         }
             
                     }
 
                 }
-
+            }
 
 
 
