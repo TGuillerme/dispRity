@@ -812,8 +812,9 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             child_names <- convert.node.number(tree$edge[,2],tree) ## name by the child of branch
             dimnames(midpoint_dist) <- list(child_names, child_names)
 
+            ## i need a function, similar to extract clade, but will extract the clade at a node that bisects a branch (i.e. is compatabilte with the add.internal.node.cp function )
 
-            post_cp_clades <- lapply(added_nodes, extract.clade, phy = tree, collapse.singles = TRUE) #@@@ this keeps the parent node when Ntips= 1, but removes it if higher. need to sort
+            post_cp_clades <- lapply(added_nodes, extract.clade.at.node, phy = tree) #@@@ don;t collapse singles to keep original node
             names(post_cp_clades) <- added_nodes
 
             ## extract distance matrices for each projected clade
@@ -838,27 +839,47 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                 for (i in names(scaled_dist)){
                     edge <- post_cp_clades[[i]]$edge ## get the future clade edge table
                     # edge<- cbind(edge, rep(NA_real_, nrow(edge))) ## adds new column to edge for where rates go
+                    edge <- apply(edge, 2, convert.node.number, post_cp_clades[[i]]) ## convert to node labels for ease of use
 
-                    for (j in 1:ncol(edge)){
-                        b <- edge[j,]
-                        child <- convert.node.number(b, post_cp_clades[[i]])[2] ## get the child node
-                        dists <- scaled_dist[[i]][,child] ## get the dists for this child
-                        rate_dist <- rate_distributions[[i]]
-                        rate_cols <- grep("^rate", names(rate_dist), value = TRUE)
-                        weights <- 1 - unname(dists[match(rate_dist$child, names(dists))]) ## 1 -  because lower dist = higher weight
-                        w_mu <- sapply(rate_cols, function(col){
-                            weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ## calculate weighted mean
-                        }) ## calculate weighted mean
-                        w_sd <- sapply(rate_cols, function(col){
-                            v <- weighted.mean( (rate_dist[[col]] - weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ) ^2, w = weights, na.rm = TRUE) ## weighted variance
-                            sqrt(v) ## returns sd
-                        })
+                    nested_edge_list <- create.nested.edge.table(edge)
 
-                        child_rates <- do.call(cbind, Map(function(x, y){
-                            rnorm(1, mean = x, sd = y) ##  draw rate
-                        },w_mu, w_sd))
+                    # int_nodes <- unique(edge[,1])
 
-                        rate_dist <- rbind(rate_dist, cbind(data.frame(branch_id = child, parent = convert.node.number(b, post_cp_clades[[i]])[1], child = child), child_rates))
+                    # split_edge <- list()
+                    # for (int in int_nodes){
+                    #     split_edge[[i]] <- edge[edge[,1] == int, , drop = FALSE]
+                    # } ## split it up so that rates are passed down
+
+
+
+                    for (j in names(split_edge)){
+
+                        e <- split_edge[[j]]
+                        rate_dist_list <- list()
+                        rate_dist_list[[j]] <- rate_distributions[[i]]
+                        for (k in 1:ncol(e)){
+                            b <- e[k,]
+                            child <- b[2] ## get the child node
+                            dists <- scaled_dist[[i]][,child] ## get the dists for this child
+                            anc <- convert.node.number(phangorn::Ancestors(tree, child), tree)##ancestors of child
+                            rate_dist <- rate_distributions[[i]][rate_distributions[[i]]$child %in% anc,]  ##@@@ implement where rate gets filtered by ancestors
+                            rate_cols <- grep("^rate", names(rate_dist), value = TRUE)
+                            weights <- 1 - unname(dists[match(rate_dist$child, names(dists))]) ## 1 -  because lower dist = higher weight
+                            w_mu <- sapply(rate_cols, function(col){
+                                weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ## calculate weighted mean
+                            }) ## calculate weighted mean
+                            w_sd <- sapply(rate_cols, function(col){
+                                v <- weighted.mean( (rate_dist[[col]] - weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ) ^2, w = weights, na.rm = TRUE) ## weighted variance
+                                sqrt(v) ## returns sd
+                            })
+
+                            child_rates <- do.call(cbind, Map(function(x, y){
+                                rnorm(1, mean = x, sd = y) ##  draw rate from normal distribution
+                            },w_mu, w_sd))
+
+                            rate_dist <- rbind(rate_dist, cbind(data.frame(branch_id = child, parent = convert.node.number(b, post_cp_clades[[i]])[1], child = child), child_rates))
+                        }
+            
                     }
 
                 }
@@ -982,9 +1003,20 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
 }
 
 
+create.nested.edge.table <- function(edge){
+    check.class(edge, "matrix")
+    if (ncol(edge) != 2){
+        stop("Edge matrix must have 2 columns...\n")
+    }
+    int_nodes <- unique(edge[,1]) ## get internal nodes
 
+    split_edge <- list()
+    for (int in int_nodes){
+        split_edge[[int]] <- edge[edge[,1] == int, , drop = FALSE]
+    } ## split it up so that rates are passed down
 
-
+    return(split_edge)
+}
 
 create.patristic.distance.matrix <- function(tree, rates){
     dists <- dist.nodes(tree)
@@ -1048,8 +1080,6 @@ add.internal.node.cp <- function(tree, element.IDs, cp) {
 
     return(tree)
 }
-
-
 # Source - https://stackoverflow.com/a/18951587
 # Posted by Frank, modified by community. See post 'Timeline' for change history
 # Retrieved 2026-12-02, License - CC BY-SA 3.0
@@ -1059,6 +1089,62 @@ add.internal.node.cp <- function(tree, element.IDs, cp) {
     unlist(c(as,bs)[idx])
 }
 
+extract.clade.at.node <- function(node, phy) {
+    n_tip <- ape::Ntip(phy)
+    node_id <- if (is.character(node)) {
+        convert.node.label(node, phy)
+    } else {
+        as.integer(node)
+    }
+
+    if (length(node_id) != 1L || is.na(node_id) ||
+        node_id <= n_tip || node_id > n_tip + ape::Nnode(phy)) {
+        stop("`node` must identify an internal node in `phy`.")
+    }
+
+    descendants <- node_id
+    repeat {
+        children <- phy$edge[phy$edge[, 1] %in% descendants, 2]
+        new_children <- setdiff(children, descendants)
+        if (!length(new_children)) break
+        descendants <- c(descendants, new_children)
+    }
+
+    tip_ids <- sort(descendants[descendants <= n_tip])
+    internal_ids <- c(
+        node_id,
+        setdiff(descendants[descendants > n_tip], node_id)
+    )
+
+    keep <- phy$edge[, 1] %in% descendants
+    old_edge <- phy$edge[keep, , drop = FALSE]
+
+    old_ids <- c(tip_ids, internal_ids)
+    new_ids <- c(seq_along(tip_ids),
+                 length(tip_ids) + seq_along(internal_ids))
+    id_map <- setNames(new_ids, old_ids)
+
+    edge <- cbind(
+        unname(id_map[as.character(old_edge[, 1])]),
+        unname(id_map[as.character(old_edge[, 2])])
+    )
+    storage.mode(edge) <- "integer"
+
+    subtree <- list(
+        edge = edge,
+        tip.label = phy$tip.label[tip_ids],
+        Nnode = length(internal_ids)
+    )
+    if (!is.null(phy$edge.length)) {
+        subtree$edge.length <- phy$edge.length[keep]
+    }
+    if (!is.null(phy$node.label)) {
+        subtree$node.label <- phy$node.label[internal_ids - n_tip]
+    }
+
+    class(subtree) <- "phylo"
+    ape::reorder.phylo(subtree, order = "cladewise")
+}
 
 
 .ins.matrix <- function(matrix, row.number, row){
