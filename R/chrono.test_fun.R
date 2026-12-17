@@ -734,7 +734,7 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
             for (i in 1:nrow(bisecters)) { ## add in the nodes at 66
                 pair <- bisecters[i,1:2]
                 pair_node_number <- convert.node.label(pair, tree)
-                tree <- add.internal.node.cp(tree, pair_node_number, changepoint)
+                tree <- add.internal.node.cp(tree, pair_node_number, changepoint) ## add internal nodes at changepoint
                 tree <- ape::reorder.phylo(tree, order = "cladewise")
                 tip_id <- match(bisecters[i,2], pre_tree$tip.label)
                 ## convert pre_tree/mat bisecting children labels (tip labels)
@@ -832,11 +832,13 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                 scaled_dist[[i]] <- dist/tree$root.time ## scale the probability of sampling by tree time
             }
 
-            rate_distribution_sim <- replicate(nsim, rate_distributions, simplify = FALSE)
+
+        ### Simulation begins here 
+            rate_distribution_sim <- replicate(nsim, rate_distributions, simplify = FALSE) ## takes nsim from arguments earlier
             for (rep in seq_len(nsim)){
                 # lapply(post_cp_clades, function(x){
                 projected_rates <- list()
-                for (i in names(scaled_dist)){
+                for (i in names(scaled_dist)) {
                     edge <- post_cp_clades[[i]]$edge ## get the future clade edge table
                     # edge<- cbind(edge, rep(NA_real_, nrow(edge))) ## adds new column to edge for where rates go
                     edge[] <- vapply(edge, convert.node.number,character(1), post_cp_clades[[i]]) ## convert to node labels for ease of use
@@ -845,7 +847,7 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
 
                     for (j in names(nested_edge_list)){
 
-                        e <- nested_edge_list[[j]]
+                        e <- nested_edge_list[[j]] ## get first edge table (this will be the root node of the extracted clade)
                         # rate_dist_list <- list()
                         # rate_dist_list[[j]] <- rate_distributions[[i]]
                         for (k in seq_len(nrow(e))){
@@ -863,31 +865,43 @@ make.control.ridge <- function(changepoint, data, nsim = 100, slice.model = NULL
                                 d <- scaled_dist[[i]][branch, child]
                                 if (is.na(d)) d <- scaled_dist[[i]][child, branch]
                                 d
-                            }, numeric(1))
+                            }, numeric(1)) ## this takes the other angle on the distance matrix if NA
                             rate_cols <- grep("^rate", names(rate_dist), value = TRUE)
                             weights <- 1 - unname(dists[match(rate_dist$child, names(dists))]) ## 1 -  because lower dist = higher weight
-                            w_mu <- sapply(rate_cols, function(col){
+                            w_mu <- sapply(rate_cols, function(col) {
                                 weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ## calculate weighted mean
                             }) ## calculate weighted mean
-                            w_sd <- sapply(rate_cols, function(col){
+                            w_sd <- sapply(rate_cols, function(col) {
                                 v <- weighted.mean( (rate_dist[[col]] - weighted.mean(rate_dist[[col]], w = weights, na.rm = TRUE) ) ^2, w = weights, na.rm = TRUE) ## weighted variance
                                 sqrt(v) ## returns sd
                             })
 
                             child_rates <- do.call(cbind, Map(function(x, y){
                                 rnorm(1, mean = x, sd = y) ##  draw rate from normal distribution
-                            },w_mu, w_sd))
+                            }, w_mu, w_sd))
 
                             rate_distribution_sim[[rep]][[i]] <- rbind(rate_distribution_sim[[rep]][[i]], cbind(data.frame(branch_id = child, parent = convert.node.number(b, post_cp_clades[[i]])[1], child = child), child_rates)) ## append the new rates onto rate distributions, which will be accessed again on l.856
                         }
             
                     }
+                    
+                 rate_distribution_sim[[rep]][[i]] <- rate_distribution_sim[[rep]][[i]][rate_distribution_sim[[rep]][[i]]$child %in% edge[,2],] ## this only keeps the rates to be projected
 
                 }
             }
 
 
+            projected_matrices <- lapply(rate_distribution_sim, map.traits.post.cp.clades, tree = tree, pre_mat = pre_mat)
+            projected_matrices <- lapply(projected_matrices,  function(m) m[!(rownames(m) %in% added_nodes),,drop=FALSE]) ## remove the temporary added nodes at changepoint.
+            projected_matrices <- lapply(projected_matrices, function(m) rbind(m, mat[setdiff(rownames(mat), rownames(m)), , drop=FALSE])) ## assign original pre-intervention node values
 
+
+
+
+
+
+
+            ## remember to remove the added node values!!
 
             ## weighted mean defines the normal distribution
             ## stdev is the variance across 
@@ -1022,6 +1036,24 @@ create.nested.edge.table <- function(edge){
 create.patristic.distance.matrix <- function(tree, rates){
     dists <- dist.nodes(tree)
     rownames(dists )<- colnames(dists) <-  convert.node.number(rownames(dists), tree)
+}
+
+## rate_dist is one replicate, so you lapply this function over that
+map.traits.post.cp.clades <- function(rate_dist,tree, pre_mat) {
+    projected_mat <- pre_mat ## make a copy of pre_mat
+    e<- apply(tree$edge, 2, convert.node.number, tree)
+    br_l_mat <- cbind(e, tree$edge.length) ## branch length mat
+    for(i in names(rate_dist)){ ## loops over every bisecting lineage
+        rate_t <- rate_dist[[i]]
+        for (j in seq_len(nrow(rate_t))) { ## this should go in order of tree traversal, so a preceding node will have its value added before its child (terminal tip)
+            br_l <- as.numeric(br_l_mat[ br_l_mat[,2]== rate_t[j,"child"],3] )## get the branch length for this child
+            rate_cols <- grep("^rate", names(rate_t), value = TRUE)
+            increments <- as.numeric(rate_t[j, rate_cols, drop = FALSE]) * br_l
+            r <- matrix(increments + projected_mat[rate_t[j,"parent"],], nrow = 1, dimnames = list(rate_t[j,"child"]))
+            projected_mat <- rbind(projected_mat, r) ## bind new row to projected mat
+        }
+    }
+    return(projected_mat)
 }
 
 convert.node.number <- function(id, tree) {
